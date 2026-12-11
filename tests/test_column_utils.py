@@ -9,9 +9,112 @@ from radclss.util.column_utils import (
     _accumulate_to_grid,
     _apply_match,
     _column_time_step,
+    _prepare_match,
+    _rename_ground_variables,
     get_nexrad_column,
     subset_points,
 )
+
+
+@pytest.mark.parametrize("prefix", ["kazr_", "kazr2_"])
+def test_kazr_a1_variable_names_map_to_c0_dod_names(prefix):
+    a1_dataset = xr.Dataset(
+        {
+            "signal_to_noise_ratio_copolar_h": ("time", [1.0]),
+            "linear_depolarization_ratio": ("time", [2.0]),
+        }
+    )
+
+    renamed = _rename_ground_variables(a1_dataset, prefix)
+
+    assert set(renamed.data_vars) == {
+        f"{prefix}radar_signal_to_noise_ratio_copolar_h",
+        f"{prefix}linear_depolarization_ratio_v",
+    }
+
+
+def test_kazr_c0_names_receive_prefix_without_alias_changes():
+    c0_dataset = xr.Dataset(
+        {
+            "radar_signal_to_noise_ratio_copolar_h": ("time", [1.0]),
+            "linear_depolarization_ratio_v": ("time", [2.0]),
+        }
+    )
+
+    renamed = _rename_ground_variables(c0_dataset, "kazr_")
+
+    assert set(renamed.data_vars) == {
+        "kazr_radar_signal_to_noise_ratio_copolar_h",
+        "kazr_linear_depolarization_ratio_v",
+    }
+
+
+def test_kazr_canonical_variable_wins_when_both_aliases_are_present():
+    dataset = xr.Dataset(
+        {
+            "signal_to_noise_ratio_copolar_h": ("time", [1.0]),
+            "radar_signal_to_noise_ratio_copolar_h": ("time", [3.0]),
+            "linear_depolarization_ratio": ("time", [2.0]),
+            "linear_depolarization_ratio_v": ("time", [4.0]),
+        }
+    )
+
+    renamed = _rename_ground_variables(dataset, "kazr_")
+
+    assert set(renamed.data_vars) == {
+        "kazr_radar_signal_to_noise_ratio_copolar_h",
+        "kazr_linear_depolarization_ratio_v",
+    }
+    assert renamed["kazr_radar_signal_to_noise_ratio_copolar_h"].item() == 3.0
+    assert renamed["kazr_linear_depolarization_ratio_v"].item() == 4.0
+
+
+@pytest.mark.parametrize(
+    ("snr_input", "ldr_input"),
+    [
+        ("signal_to_noise_ratio_copolar_h", "linear_depolarization_ratio"),
+        ("radar_signal_to_noise_ratio_copolar_h", "linear_depolarization_ratio_v"),
+    ],
+    ids=["a1-names", "c0-names"],
+)
+def test_kazr_variable_values_transfer_for_dataset_inputs(snr_input, ldr_input):
+    times = np.array(
+        ["2025-06-19T00:00:00", "2025-06-19T00:01:00"], dtype="datetime64[s]"
+    )
+    snr_values = np.array([[1.0, 2.0], [2.0, 3.0]])
+    ldr_values = np.array([[3.0, 4.0], [4.0, 5.0]])
+    ground = xr.Dataset(
+        {
+            snr_input: (("time", "height"), snr_values),
+            ldr_input: (("time", "height"), ldr_values),
+        },
+        coords={"time": times, "height": ("height", [500.0, 1500.0], {"units": "m"})},
+        attrs={"datastream": "bnfkazr2cfrgeM1.a1"},
+    )
+
+    _, matched = _prepare_match(
+        ground=ground,
+        site="M1",
+        discard=[],
+        column_time=ground.time,
+        column_height=ground.height,
+        resample="skip",
+        DataSet=True,
+        prefix="kazr_",
+    )
+
+    assert set(matched.data_vars) == {
+        "kazr_radar_signal_to_noise_ratio_copolar_h",
+        "kazr_linear_depolarization_ratio_v",
+    }
+    np.testing.assert_array_equal(
+        matched["kazr_radar_signal_to_noise_ratio_copolar_h"].sel(station="M1").values,
+        snr_values,
+    )
+    np.testing.assert_array_equal(
+        matched["kazr_linear_depolarization_ratio_v"].sel(station="M1").values,
+        ldr_values,
+    )
 
 
 def test_get_nexrad_column():

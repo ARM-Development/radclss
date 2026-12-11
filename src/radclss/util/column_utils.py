@@ -18,6 +18,43 @@ logger = logging.getLogger(__name__)
 _sonde_cache = {}
 _nexrad_cache = {}
 
+# KAZR a1 variable names that differ from the names in the RadCLss c0 DOD.
+_KAZR_VARIABLE_RENAMES = {
+    "signal_to_noise_ratio_copolar_h": "radar_signal_to_noise_ratio_copolar_h",
+    "linear_depolarization_ratio": "linear_depolarization_ratio_v",
+}
+
+
+def _rename_ground_variables(ds, prefix):
+    """Map instrument input names to the prefixed RadCLss output names."""
+    if not prefix:
+        return ds
+
+    if prefix in {"kazr_", "kazr2_"}:
+        rename_vars = {}
+        drop_vars = []
+        for source, target in _KAZR_VARIABLE_RENAMES.items():
+            if source not in ds.data_vars:
+                continue
+            if target in ds.data_vars:
+                # Prefer the already-canonical value if both aliases are present.
+                drop_vars.append(source)
+            else:
+                rename_vars[source] = target
+
+        if drop_vars:
+            ds = ds.drop_vars(drop_vars)
+        if rename_vars:
+            ds = ds.rename_vars(rename_vars)
+
+    if prefix == "wxt_":
+        rename_vars = {
+            name: f"{prefix}{name}" for name in ds.data_vars if "wxt_" not in name
+        }
+    else:
+        rename_vars = {name: f"{prefix}{name}" for name in ds.data_vars}
+    return ds.rename_vars(rename_vars)
+
 
 def _read_sonde_cached(path, exclude):
     """Return a fully-loaded sonde dataset, reading from disk only on first call."""
@@ -732,15 +769,9 @@ def _prepare_match(
             parallel=False,
         )
         grd_ds = _grd_raw
-        if prefix:
-            if prefix == "wxt_":
-                rename_dict = {
-                    v: f"{prefix}{v}" for v in grd_ds.data_vars if "wxt_" not in v
-                }
-            else:
-                rename_dict = {v: f"{prefix}{v}" for v in grd_ds.data_vars}
 
-            grd_ds = grd_ds.rename_vars(rename_dict)
+    if prefix:
+        grd_ds = _rename_ground_variables(grd_ds, prefix)
 
     if "base_time" in grd_ds.data_vars:
         del grd_ds["base_time"]
