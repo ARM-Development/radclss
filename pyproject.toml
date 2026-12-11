@@ -19,6 +19,8 @@ dependencies = [
     "act-atmos",
     "matplotlib",
     "dask",
+    "sgp4>=2.23",
+    "boto3"
 ]
 
 [tool.setuptools.packages.find]
