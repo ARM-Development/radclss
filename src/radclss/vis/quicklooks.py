@@ -43,7 +43,7 @@ def _daily_time_window(times):
     days, counts = np.unique(times.astype("datetime64[D]"), return_counts=True)
     ref_day = days[np.argmax(counts)]
     start = min(ref_day.astype("datetime64[s]"), times.min())
-    end = max((ref_day + 1).astype("datetime64[s]"), times.max())
+    end = max((ref_day + np.timedelta64(1, "D")).astype("datetime64[s]"), times.max())
     return start, end, ref_day
 
 
